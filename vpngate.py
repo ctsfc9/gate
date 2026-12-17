@@ -381,6 +381,7 @@ class Config:
     edge_probe_timeout: float = 3.5
     probe_edges: bool = True
     merge_mirror: bool = True
+    only_countries: tuple[str, ...] = ()
 
     @classmethod
     def load(cls) -> "Config":
@@ -429,6 +430,11 @@ class Config:
             edge_probe_timeout=_env_float("EDGE_PROBE_TIMEOUT", 3.5, minimum=0.5),
             probe_edges=_env_bool("PROBE_EDGES", True),
             merge_mirror=_env_bool("MERGE_MIRROR", True),
+            only_countries=tuple(
+                c.strip().upper()
+                for c in os.environ.get("ONLY_COUNTRIES", "").split(",")
+                if c.strip()
+            ),
         )
 
 
@@ -1362,6 +1368,11 @@ def main() -> None:
         die("VPN GATE", f"从 {raw_count} 个原始节点中没有解析出任何 SSTP(TCP) 节点")
 
     unique_nodes = prioritize(dedupe_nodes(sstp_nodes))
+    if cfg.only_countries:
+        unique_nodes = [n for n in unique_nodes if (getattr(n, "country_code", "") or "").upper() in cfg.only_countries]
+        log("VPN GATE", f"仅保留国家/地区 {','.join(cfg.only_countries)}: {len(unique_nodes)} 个候选")
+        if not unique_nodes:
+            die("VPN GATE", "过滤后没有候选节点，请检查 ONLY_COUNTRIES 设置")
     total_unique = len(unique_nodes)
     if cfg.max_check_nodes > 0 and total_unique > cfg.max_check_nodes:
         unique_nodes = unique_nodes[: cfg.max_check_nodes]
