@@ -1,0 +1,90 @@
+name: US Exit Speed Monitor
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_push:
+        description: '即使 ADD.txt 无变化也强制推送'
+        required: false
+        type: boolean
+        default: false
+      skip_speed:
+        description: '只做连通性与 443 校验，跳过吞吐测速'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: us-exit-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore exit state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/us_exits_state.json
+          key: us-exits-state-${{ github.run_id }}
+          restore-keys: |
+            us-exits-state-
+
+      - name: Validate required secrets
+        env:
+          DOMAIN: ${{ secrets.DOMAIN }}
+          CF_GATE_WORKER_BASE: ${{ secrets.CF_GATE_WORKER_BASE }}
+          CF_GATE_ADMIN_PASS: ${{ secrets.CF_GATE_ADMIN_PASS }}
+          CF_GATE_UUID: ${{ secrets.CF_GATE_UUID }}
+          CF_GATE_ENTRY_HOSTS: ${{ secrets.CF_GATE_ENTRY_HOSTS }}
+        run: |
+          for v in DOMAIN CF_GATE_WORKER_BASE CF_GATE_ADMIN_PASS CF_GATE_UUID CF_GATE_ENTRY_HOSTS; do
+            if [ -z "${!v}" ]; then
+              echo "::error::缺少必要 Secret: ${v}，请在仓库 Settings -> Secrets and variables -> Actions 中配置。"
+              exit 1
+            fi
+          done
+
+      - name: Run US exit monitor and push ADD.txt
+        env:
+          DOMAIN: ${{ secrets.DOMAIN }}
+          CF_GATE_WORKER_BASE: ${{ secrets.CF_GATE_WORKER_BASE }}
+          CF_GATE_ADMIN_PASS: ${{ secrets.CF_GATE_ADMIN_PASS }}
+          CF_GATE_UUID: ${{ secrets.CF_GATE_UUID }}
+          CF_GATE_ENTRY_HOSTS: ${{ secrets.CF_GATE_ENTRY_HOSTS }}
+          CF_GATE_STATE_FILE: .cache/us_exits_state.json
+          CF_GATE_ADD_FILE: .cache/ADD.txt
+        run: |
+          args=(--push)
+          if [ "${{ github.event.inputs.force_push }}" = "true" ]; then
+            args+=(--force)
+          fi
+          if [ "${{ github.event.inputs.skip_speed }}" = "true" ]; then
+            args+=(--skip-speed)
+          fi
+          python -u us_exit_monitor.py "${args[@]}"
+
+      - name: Save exit state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/us_exits_state.json
+          key: us-exits-state-${{ github.run_id }}
