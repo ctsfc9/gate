@@ -102,7 +102,7 @@ def load_runtime_config(require_push: bool = False) -> dict[str, Any]:
     worker_base = (os.getenv("CF_GATE_WORKER_BASE") or "").strip().rstrip("/")
     uid = (os.getenv("CF_GATE_UUID") or "").strip()
     admin_pass = os.getenv("CF_GATE_ADMIN_PASS") or ""
-    admin_field = os.getenv("CF_GATE_ADMIN_FIELD") or admin_pass
+    admin_field = (os.getenv("CF_GATE_ADMIN_FIELD") or "password").strip()
 
     check_endpoint = (os.getenv("CF_GATE_CHECK_ENDPOINT") or "").strip()
     if not check_endpoint:
@@ -844,11 +844,10 @@ def main() -> int:
                 state[f"{c['proto']}://{c['host']}:{c['port']}"].get("https_ms") or 99999,
             ),
         )[:MAX_SPEED_CANDIDATES]
-        if len(speed_queue) < MAX_EXITS and sstp_ok:
-            speed_queue.extend([c for c, _ in sstp_ok[:5]])
 
-        if not args.skip_speed:
-            for c in speed_queue:
+        def run_speed_batch(items: list[dict[str, Any]]) -> int:
+            ok_cnt = 0
+            for c in items:
                 key = f"{c['proto']}://{c['host']}:{c['port']}"
                 v = state[key]
                 sp: dict[str, Any] = {"ok": False, "err": "not run"}
@@ -868,6 +867,11 @@ def main() -> int:
                         "speed_bytes": sp["bytes"],
                         "speed_at": ts,
                     })
+                    if (
+                        (c["proto"] == "socks5" and sp["rate"] >= MIN_SOCKS_RATE)
+                        or (c["proto"] == "sstp" and sp["rate"] >= 0.02)
+                    ):
+                        ok_cnt += 1
                     logger.info(
                         "[speed] %s -> %s MB/s (总均速 %s MB/s, 首字 %ss, %sB)",
                         key, sp["rate"], sp["rate_total"], sp["ttfb"], sp["bytes"],
@@ -875,6 +879,13 @@ def main() -> int:
                 else:
                     v["speed_err"] = sp.get("err")
                     logger.info("[speed] %s 测速失败: %s", key, sp.get("err"))
+            return ok_cnt
+
+        if not args.skip_speed:
+            socks_passed_cnt = run_speed_batch(speed_queue)
+            if socks_passed_cnt < MAX_EXITS and sstp_ok:
+                need_sstp = MAX_EXITS - socks_passed_cnt + 1
+                run_speed_batch([c for c, _ in sstp_ok[:need_sstp]])
 
     save_state(state, ts)
     content, top = build_add_txt(state, ts, entry_hosts)

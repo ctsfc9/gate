@@ -38,7 +38,7 @@ def test_load_runtime_config_from_env(monkeypatch):
     assert cfg["worker_base"] == "https://sub.example.com"
     assert cfg["check_endpoint"] == "https://check.example.com/check"
     assert cfg["entry_hosts"] == ["a.example.com", "b.example.com"]
-    assert cfg["admin_field"] == "secret-pass"
+    assert cfg["admin_field"] == "password"
 
 
 def test_enc_chain_xor_roundtrip():
