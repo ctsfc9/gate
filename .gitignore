@@ -19,7 +19,3 @@ Thumbs.db
 *.tmp-*
 .tmp_*
 pytest-of-*/
-.cache/
-ADD.txt
-us_exits_state.json
-monitor.log
