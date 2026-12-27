@@ -59,9 +59,21 @@ def fetch_raw_sub() -> list[dict]:
 
 
 def pick_diverse_awg(awg_nodes: list[dict], limit: int = 16) -> list[dict]:
-    """按端口分散挑选 AmneziaWG 候选节点，避免集中单一端口"""
+    """优先从国内可达的 Cloudflare WARP 端点（engage.cloudflareclient.com / 162.159.* / 188.114.*）按端口分散挑选载体"""
+    def china_friendly_rank(p: dict) -> int:
+        peers = p.get("peers") or []
+        srv = str(peers[0].get("server", "")) if peers else ""
+        if srv == "engage.cloudflareclient.com":
+            return 0
+        if srv.startswith(("162.159.", "188.114.")):
+            return 1
+        return 2
+
+    preferred = [p for p in awg_nodes if china_friendly_rank(p) <= 1]
+    pool = sorted(preferred if len(preferred) >= 4 else awg_nodes, key=china_friendly_rank)
+
     by_port: dict[int, list[dict]] = {}
-    for p in awg_nodes:
+    for p in pool:
         peers = p.get("peers") or []
         port = int(peers[0].get("port", 2408)) if peers else 2408
         by_port.setdefault(port, []).append(p)
@@ -236,18 +248,25 @@ def main():
         if not alive_awg:
             raise RuntimeError("All AmneziaWG carrier nodes failed delay check")
 
-        # 选出 4 个载体（尽量覆盖不同端口）
+        # 选出 4 个载体：优先 engage.cloudflareclient.com（国内稳定可达）+ 162.159/188.114，且覆盖不同端口
         awg_map = {p["name"]: p for p in awg_cands}
+        def carrier_sort_key(item):
+            n, ms = item
+            srv = str(awg_map[n]["peers"][0].get("server", ""))
+            tier = 0 if srv == "engage.cloudflareclient.com" else (1 if srv.startswith(("162.159.", "188.114.")) else 2)
+            return (tier, ms)
+
+        ranked_awg = sorted(alive_awg, key=carrier_sort_key)
         selected_carriers: list[dict] = []
         used_ports: set[int] = set()
-        for n, _ in alive_awg:
+        for n, _ in ranked_awg:
             port = int(awg_map[n]["peers"][0]["port"])
             if port not in used_ports:
                 selected_carriers.append(awg_map[n])
                 used_ports.add(port)
             if len(selected_carriers) >= 4:
                 break
-        for n, _ in alive_awg:
+        for n, _ in ranked_awg:
             if len(selected_carriers) >= 4:
                 break
             if awg_map[n] not in selected_carriers:
