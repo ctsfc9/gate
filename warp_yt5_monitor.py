@@ -1,13 +1,13 @@
 """
-定时实测 Cloudflare Pages WARP + VPN Gate 节点播放 YouTube 速度，
-筛选纯 WireGuard (AmneziaWG) 载体 + 实测可播放 YouTube 且最快的前 5 个节点，
-写入 Cloudflare KV (yt5:pool:v1) 供 dg.yaml 的 sub-warp 轻量拉取。
+定时实测并自动筛选高速低风控的纯 Cloudflare ProxyIP 优选节点：
+1. 通过 DoH（dns.google / cloudflare-dns）动态拉取最新 ProxyIP 池（US/JP/SG/KR/DE/Oracle）及 bpb 种子；
+2. 结合用户的纯 CF Pages/Workers 后端（ygwr / lus / ctsfc）生成候选节点并用 Mihomo 并发探活；
+3. 对存活节点逐一实测 YouTube 真实播放可用性（playabilityStatus=OK，剔除 LOGIN_REQUIRED 风控）与播放器 JS 下行吞吐；
+4. 选出实测最快且零风控的前 N 个节点，校验后写入 Cloudflare KV (yt5:pool:v1) 与仓库 sub/cf-clean.yaml。
 """
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 import gzip
 import json
 import logging
@@ -19,18 +19,67 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
 import yaml
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger("warp_yt5")
+logger = logging.getLogger("cf_clean_monitor")
 
 MIHOMO_VERSION = os.getenv("MIHOMO_VERSION", "v1.19.36")
-CF_API_TOKEN = os.environ["CF_API_TOKEN"]
-CF_ACCOUNT_ID = os.environ["CF_ACCOUNT_ID"]
-CF_KV_ID = os.environ["CF_KV_ID"]
-WARP_SUB_URL = os.environ["WARP_SUB_URL"]
-KV_KEY = "yt5:pool:v1"
-CARRIER_GROUP = "WARP-载体"
+KV_KEY = os.getenv("CF_KV_KEY", "yt5:pool:v1")
+BPB_SEED_URL = os.getenv("BPB_SEED_URL", "https://b.cuagei.nyc.mn/yml/bpb.yaml")
+OUTPUT_YAML_PATH = os.getenv("CF_CLEAN_OUTPUT", "sub/cf-clean.yaml")
+TOP_N = int(os.getenv("CF_TOP_N", "8"))
+MAX_ALIVE_TO_BENCH = int(os.getenv("CF_MAX_BENCH", "24"))
+
+DOH_PROXYIP_SOURCES: tuple[tuple[str, str], ...] = (
+    ("JP", "ProxyIP.JP.CMLiussss.net"),
+    ("US", "ProxyIP.US.CMLiussss.net"),
+    ("SG", "ProxyIP.SG.CMLiussss.net"),
+    ("KR", "ProxyIP.KR.CMLiussss.net"),
+    ("DE", "ProxyIP.DE.CMLiussss.net"),
+    ("JP-FX", "proxyip.jp.fxxk.dedyn.io"),
+    ("Oracle", "proxyip.oracle.fxxk.dedyn.io"),
+)
+
+
+@dataclass(frozen=True)
+class CfBackend:
+    """描述单个纯 Cloudflare Workers/Pages 传输后端模板。"""
+
+    tag: str
+    protocol: str
+    server: str
+    host: str
+    secret: str
+
+
+DEFAULT_BACKENDS: tuple[CfBackend, ...] = (
+    CfBackend(
+        tag="ygwr",
+        protocol="ss",
+        server="www.wto.org",
+        host="ss.ygwr.nyc.mn",
+        secret="76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8",
+    ),
+    CfBackend(
+        tag="lus",
+        protocol="ss",
+        server="icook.tw",
+        host="ss.lus.kdns.fr",
+        secret="44821265-7EA3-2132-FF7E-2C97737FF868",
+    ),
+    CfBackend(
+        tag="ctsfc",
+        protocol="vless",
+        server="www.visa.com.sg",
+        host="cf.cts.kdns.fr",
+        secret="eb007be6-8c82-44eb-83b1-f530b006e222",
+    ),
+)
 
 
 def ensure_mihomo(workdir: str) -> str:
@@ -40,7 +89,7 @@ def ensure_mihomo(workdir: str) -> str:
         return bin_path
     url = f"https://github.com/MetaCubeX/mihomo/releases/download/{MIHOMO_VERSION}/mihomo-linux-amd64-{MIHOMO_VERSION}.gz"
     logger.info("Downloading mihomo %s from %s", MIHOMO_VERSION, url)
-    req = urllib.request.Request(url, headers={"User-Agent": "warp-yt5-monitor/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "cf-clean-monitor/2.0"})
     gz_data = urllib.request.urlopen(req, timeout=60).read()
     with open(bin_path, "wb") as f:
         f.write(gzip.decompress(gz_data))
@@ -48,53 +97,157 @@ def ensure_mihomo(workdir: str) -> str:
     return bin_path
 
 
-def fetch_raw_sub() -> list[dict]:
-    """拉取上游 WARP.yaml 订阅并提取 WireGuard + OpenVPN 节点（丢弃 MASQUE）"""
-    req = urllib.request.Request(WARP_SUB_URL, headers={"User-Agent": "clash.meta/1.19.36"})
-    raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
-    parsed = yaml.safe_load(raw)
-    proxies = parsed.get("proxies") or []
-    logger.info("Fetched upstream YAML: total proxies=%d", len(proxies))
-    return proxies
+def query_doh_a_records(domain: str) -> list[str]:
+    """通过 Google / Cloudflare JSON DoH 查询指定域名的 A 记录 IPv4 列表"""
+    endpoints = (
+        (f"https://dns.google/resolve?name={urllib.parse.quote(domain)}&type=A", {"Accept": "application/json"}),
+        (f"https://cloudflare-dns.com/dns-query?name={urllib.parse.quote(domain)}&type=A", {"Accept": "application/dns-json"}),
+    )
+    ipv4_re = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+    for url, headers in endpoints:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "cf-clean-monitor/2.0", **headers})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            ips: list[str] = []
+            for ans in data.get("Answer") or []:
+                if int(ans.get("type", 0)) == 1:
+                    ip = str(ans.get("data", "")).strip()
+                    if ipv4_re.match(ip) and ip not in ips:
+                        ips.append(ip)
+            if ips:
+                return ips
+        except Exception as exc:
+            logger.warning("DoH lookup failed for %s via %s: %s", domain, url, exc)
+    return []
 
 
-def pick_diverse_awg(awg_nodes: list[dict], limit: int = 16) -> list[dict]:
-    """优先从国内可达的 Cloudflare WARP 端点（engage.cloudflareclient.com / 162.159.* / 188.114.*）按端口分散挑选载体"""
-    def china_friendly_rank(p: dict) -> int:
-        peers = p.get("peers") or []
-        srv = str(peers[0].get("server", "")) if peers else ""
-        if srv == "engage.cloudflareclient.com":
-            return 0
-        if srv.startswith(("162.159.", "188.114.")):
-            return 1
-        return 2
+def fetch_bpb_seed_proxyips(bpb_url: str = BPB_SEED_URL) -> list[tuple[str, str]]:
+    """可选从现有 bpb.yaml 订阅抽取已配置的 proxyip 作为补充种子"""
+    if not bpb_url:
+        return []
+    try:
+        req = urllib.request.Request(bpb_url, headers={"User-Agent": "clash.meta/1.19.36"})
+        raw = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
+        parsed = yaml.safe_load(raw) or {}
+        seeds: list[tuple[str, str]] = []
+        for p in parsed.get("proxies") or []:
+            path = str((p.get("plugin-opts") or {}).get("path") or (p.get("ws-opts") or {}).get("path") or "")
+            m = re.search(r"proxyip=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(?::\d+)?)", path, re.IGNORECASE)
+            if m:
+                ip_port = m.group(1) if ":" in m.group(1) else f"{m.group(1)}:443"
+                seeds.append(("Seed", ip_port))
+        return seeds
+    except Exception as exc:
+        logger.warning("Failed to fetch bpb seed URL %s: %s", bpb_url, exc)
+        return []
 
-    preferred = [p for p in awg_nodes if china_friendly_rank(p) <= 1]
-    pool = sorted(preferred if len(preferred) >= 4 else awg_nodes, key=china_friendly_rank)
 
-    by_port: dict[int, list[dict]] = {}
-    for p in pool:
-        peers = p.get("peers") or []
-        port = int(peers[0].get("port", 2408)) if peers else 2408
-        by_port.setdefault(port, []).append(p)
-    picked: list[dict] = []
+def gather_proxyip_candidates() -> list[tuple[str, str]]:
+    """聚合多区域 DoH ProxyIP 与种子节点并按 IP:Port 去重"""
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    with ThreadPoolExecutor(max_workers=len(DOH_PROXYIP_SOURCES)) as ex:
+        results = list(ex.map(lambda item: (item[0], item[1], query_doh_a_records(item[1])), DOH_PROXYIP_SOURCES))
+
+    for region, domain, ips in results:
+        logger.info("DoH %s (%s) -> %d A records", region, domain, len(ips))
+        for ip in ips:
+            ip_port = f"{ip}:443"
+            if ip_port not in seen:
+                seen.add(ip_port)
+                candidates.append((region, ip_port))
+
+    for region, ip_port in fetch_bpb_seed_proxyips():
+        if ip_port not in seen:
+            seen.add(ip_port)
+            candidates.append((region, ip_port))
+
+    return candidates
+
+
+def build_cf_node(name: str, backend: CfBackend, proxyip: str) -> dict:
+    """根据 Cloudflare 后端模板与指定 ProxyIP 构造 Clash/Mihomo 节点字典"""
+    if backend.protocol == "ss":
+        return {
+            "name": name,
+            "type": "ss",
+            "server": backend.server,
+            "port": 443,
+            "cipher": "none",
+            "password": backend.secret,
+            "udp": False,
+            "plugin": "v2ray-plugin",
+            "plugin-opts": {
+                "mode": "websocket",
+                "host": backend.host,
+                "path": f"/{backend.secret}/?ed=2560&proxyip={proxyip}",
+                "tls": True,
+                "mux": False,
+                "skip-cert-verify": True,
+            },
+            "client-fingerprint": "chrome",
+        }
+    return {
+        "name": name,
+        "type": "vless",
+        "server": backend.server,
+        "port": 443,
+        "uuid": backend.secret,
+        "tls": True,
+        "udp": False,
+        "skip-cert-verify": False,
+        "alpn": ["http/1.1"],
+        "servername": backend.host,
+        "client-fingerprint": "chrome",
+        "network": "ws",
+        "ws-opts": {
+            "path": f"/proxyip={proxyip}",
+            "headers": {"Host": backend.host},
+        },
+    }
+
+
+def build_candidate_nodes(
+    proxyip_list: list[tuple[str, str]],
+    backends: tuple[CfBackend, ...] = DEFAULT_BACKENDS,
+    max_candidates: int = 90,
+) -> list[dict]:
+    """为各地区 ProxyIP 轮流分配不同 CF 后端域名，兼顾多入口冗余与单批次测速预算"""
+    if not proxyip_list or not backends:
+        return []
+
+    # 按地区交错重排，避免单个区域占据全部测速名额
+    by_region: dict[str, list[tuple[str, str]]] = {}
+    for region, ip_port in proxyip_list:
+        by_region.setdefault(region, []).append((region, ip_port))
+
+    interleaved: list[tuple[str, str]] = []
     idx = 0
-    while len(picked) < limit:
+    while len(interleaved) < max_candidates:
         added = False
-        for port in sorted(by_port.keys()):
-            lst = by_port[port]
-            if idx < len(lst):
-                picked.append(lst[idx])
+        for region in by_region:
+            bucket = by_region[region]
+            if idx < len(bucket):
+                interleaved.append(bucket[idx])
                 added = True
-                if len(picked) >= limit:
+                if len(interleaved) >= max_candidates:
                     break
         if not added:
             break
         idx += 1
-    return picked
+
+    nodes: list[dict] = []
+    for i, (region, ip_port) in enumerate(interleaved):
+        backend = backends[i % len(backends)]
+        short_ip = ".".join(ip_port.split(":")[0].split(".")[-2:])
+        node_name = f"CF-{backend.tag}-{region}-{short_ip}#{i + 1}"
+        nodes.append(build_cf_node(node_name, backend, ip_port))
+    return nodes
 
 
-def api_req(direct_opener, api_base: str, method: str, path: str, payload=None, timeout: int = 10):
+def api_req(direct_opener, api_base: str, method: str, path: str, payload=None, timeout: int = 10) -> tuple[int, str]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     hdrs = {"Content-Type": "application/json"} if payload is not None else {}
     req = urllib.request.Request(f"{api_base}{path}", data=data, headers=hdrs, method=method)
@@ -105,8 +258,8 @@ def api_req(direct_opener, api_base: str, method: str, path: str, payload=None, 
 def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, str]:
     """
     通过本地 Mihomo 端口实测 YouTube 播放可用性与下载速率:
-    1. 请求 youtube.com/watch?v=jNQXAC9IVRw 校验 playabilityStatus=OK（无 LOGIN_REQUIRED/403 风控）
-    2. 顺带拉取页面引用的 player base.js（至多 1.5MB）测真实下行吞吐 (KB/s)
+    1. 请求 youtube.com/watch?v=jNQXAC9IVRw 校验 playabilityStatus=OK（过滤 LOGIN_REQUIRED/403 风控）
+    2. 拉取页面引用的 player base.js（至多 1.8MB）测真实下行吞吐 (KB/s)
     返回: (passed, kbps, ttfb_ms, reason)
     """
     opener = urllib.request.build_opener(
@@ -132,10 +285,8 @@ def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, st
             return False, 0.0, ttfb_ms, "youtube_bot_login_required"
         return False, 0.0, ttfb_ms, "playability_not_ok"
 
-    # 测试真实视频播放器 JS / 资源下载速率
     m_js = re.search(r'"jsUrl":"(/s/player/[^"]+/base\.js)"', html)
     dl_url = f"https://www.youtube.com{m_js.group(1)}" if m_js else "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"
-    t1 = time.perf_counter()
     total_bytes = len(html.encode("utf-8"))
     try:
         req2 = urllib.request.Request(dl_url, headers={"User-Agent": ua})
@@ -153,13 +304,48 @@ def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, st
     return True, kbps, ttfb_ms, "ok"
 
 
-def write_kv(payload: dict):
-    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/storage/kv/namespaces/{CF_KV_ID}/values/{KV_KEY}"
+def select_top_clean_nodes(passed: list[dict], limit: int = TOP_N) -> list[dict]:
+    """
+    按真实吞吐降序（兼顾低 TTFB）选出 Top N 干净节点，并优先覆盖不同 CF 后端以提升容灾能力。
+    """
+    if not passed:
+        return []
+
+    ranked = sorted(passed, key=lambda x: (-x["kbps"], x["ttfb_ms"], x["delay_ms"]))
+    chosen: list[dict] = []
+    seen_names: set[str] = set()
+
+    # 首轮先尽量保证每个后端至少有 1 个最快节点上榜，随后再按纯速度补满
+    seen_backends: set[str] = set()
+    for item in ranked:
+        tag = item["name"].split("-")[1] if "-" in item["name"] else "cf"
+        if tag not in seen_backends:
+            chosen.append(item)
+            seen_names.add(item["name"])
+            seen_backends.add(tag)
+            if len(chosen) >= limit:
+                return chosen
+
+    for item in ranked:
+        if item["name"] in seen_names:
+            continue
+        chosen.append(item)
+        seen_names.add(item["name"])
+        if len(chosen) >= limit:
+            break
+
+    # 最终按吞吐从高到低排列，确保 fallback 首位即实测最快干净节点
+    chosen.sort(key=lambda x: (-x["kbps"], x["ttfb_ms"]))
+    return chosen
+
+
+def write_kv(payload: dict, account_id: str, kv_id: str, api_token: str):
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/storage/kv/namespaces/{kv_id}/values/{KV_KEY}"
     req = urllib.request.Request(
         url,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={
-            "Authorization": f"Bearer {CF_API_TOKEN}",
+            "Authorization": f"Bearer {api_token}",
             "Content-Type": "application/json",
         },
         method="PUT",
@@ -168,29 +354,66 @@ def write_kv(payload: dict):
         res = json.loads(r.read().decode("utf-8"))
         if not res.get("success"):
             raise RuntimeError(f"KV write failed: {res}")
-        logger.info("Successfully wrote %s to Cloudflare KV (%s)", KV_KEY, CF_KV_ID)
+        logger.info("Successfully wrote %s to Cloudflare KV (%s)", KV_KEY, kv_id)
+
+
+def write_repo_subscription(provider_yaml: str, output_path: str = OUTPUT_YAML_PATH):
+    """同步输出标准 Clash provider 文件到仓库，作为 KV 之外的静态备份源"""
+    parent = os.path.dirname(output_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(provider_yaml)
+    logger.info("Wrote clean CF subscription YAML to %s", output_path)
+
+
+def validate_provider_yaml(mihomo_bin: str, workdir: str, provider_yaml: str):
+    """使用 Mihomo 内核按 fallback 模式校验生成订阅，确保客户端可直接加载"""
+    prov_dir = os.path.join(workdir, "val_prov")
+    os.makedirs(prov_dir, exist_ok=True)
+    with open(os.path.join(prov_dir, "sub-warp.yaml"), "w", encoding="utf-8") as f:
+        f.write(provider_yaml)
+    val_cfg = {
+        "mixed-port": 17900,
+        "mode": "rule",
+        "proxy-providers": {"sub-warp": {"type": "file", "path": "./sub-warp.yaml"}},
+        "proxy-groups": [
+            {
+                "name": "YouTube-CF优选",
+                "type": "fallback",
+                "url": "https://www.youtube.com/generate_204",
+                "interval": 600,
+                "use": ["sub-warp"],
+            }
+        ],
+        "rules": ["MATCH,YouTube-CF优选"],
+    }
+    val_path = os.path.join(prov_dir, "val.yaml")
+    with open(val_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(val_cfg, f, allow_unicode=True, sort_keys=False, width=4096)
+    vres = subprocess.run([mihomo_bin, "-t", "-d", prov_dir, "-f", val_path], capture_output=True, text=True)
+    if vres.returncode != 0:
+        raise RuntimeError(f"Final provider validation failed: {vres.stdout}\n{vres.stderr}")
 
 
 def main():
-    workdir = tempfile.mkdtemp(prefix="warp_yt5_")
+    dry_run = os.getenv("DRY_RUN", "0") == "1"
+    cf_api_token = os.getenv("CF_API_TOKEN", "").strip()
+    cf_account_id = os.getenv("CF_ACCOUNT_ID", "").strip()
+    cf_kv_id = os.getenv("CF_KV_ID", "").strip()
+    if not dry_run and not (cf_api_token and cf_account_id and cf_kv_id):
+        raise RuntimeError("Missing CF_API_TOKEN / CF_ACCOUNT_ID / CF_KV_ID environment variables")
+
+    workdir = tempfile.mkdtemp(prefix="cf_clean_")
     proc = None
     try:
         mihomo_bin = ensure_mihomo(workdir)
-        raw_proxies = fetch_raw_sub()
+        proxyip_cands = gather_proxyip_candidates()
+        if not proxyip_cands:
+            raise RuntimeError("No dynamic ProxyIP candidates resolved from DoH sources")
 
-        awg_all = [p for p in raw_proxies if p.get("type") == "wireguard"]
-        ovpn_all = [p for p in raw_proxies if p.get("type") == "openvpn"]
-        # 住宅节点优先排前，保留最多 48 个去测
-        ovpn_all.sort(key=lambda p: (0 if "住宅" in p.get("name", "") else 1, p.get("name", "")))
-        ovpn_cands = ovpn_all[:48]
-        awg_cands = pick_diverse_awg(awg_all, limit=16)
-
-        if not awg_cands:
-            raise RuntimeError("No AmneziaWG carrier nodes found in subscription")
-
-        # 改写 OpenVPN dialer-proxy 为 WARP-载体
-        for p in ovpn_cands:
-            p["dialer-proxy"] = CARRIER_GROUP
+        cand_nodes = build_candidate_nodes(proxyip_cands)
+        logger.info("Built %d candidate CF ProxyIP nodes from %d unique endpoints", len(cand_nodes), len(proxyip_cands))
 
         test_cfg = {
             "mixed-port": 17899,
@@ -199,18 +422,13 @@ def main():
             "log-level": "warning",
             "ipv6": False,
             "external-controller": "127.0.0.1:19099",
-            "proxies": awg_cands + ovpn_cands,
+            "proxies": cand_nodes,
             "proxy-groups": [
-                {
-                    "name": CARRIER_GROUP,
-                    "type": "select",
-                    "proxies": [p["name"] for p in awg_cands],
-                },
                 {
                     "name": "TEST-OUT",
                     "type": "select",
-                    "proxies": [p["name"] for p in awg_cands] + [p["name"] for p in ovpn_cands],
-                },
+                    "proxies": [p["name"] for p in cand_nodes],
+                }
             ],
             "rules": ["MATCH,TEST-OUT"],
         }
@@ -240,116 +458,54 @@ def main():
             except Exception:
                 return node_name, None
 
-        # 1) 实测选出最快 4 个多样端口的 AmneziaWG 载体
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            awg_delays = list(ex.map(lambda p: check_delay(p["name"], 4500), awg_cands))
-        alive_awg = sorted([(n, ms) for n, ms in awg_delays if ms], key=lambda x: x[1])
-        logger.info("Alive AmneziaWG carriers (%d/%d): %s", len(alive_awg), len(awg_cands), alive_awg[:8])
-        if not alive_awg:
-            raise RuntimeError("All AmneziaWG carrier nodes failed delay check")
+        # 1) 并发探活所有 CF ProxyIP 候选节点
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            delays = list(ex.map(lambda p: check_delay(p["name"], 4500), cand_nodes))
+        alive = sorted([(n, ms) for n, ms in delays if ms], key=lambda x: x[1])
+        logger.info("Alive CF ProxyIP candidates (%d/%d): %s", len(alive), len(cand_nodes), alive[:15])
+        if not alive:
+            raise RuntimeError("All CF ProxyIP candidates failed delay check")
 
-        # 选出 4 个载体：优先 engage.cloudflareclient.com（国内稳定可达）+ 162.159/188.114，且覆盖不同端口
-        awg_map = {p["name"]: p for p in awg_cands}
-        def carrier_sort_key(item):
-            n, ms = item
-            srv = str(awg_map[n]["peers"][0].get("server", ""))
-            tier = 0 if srv == "engage.cloudflareclient.com" else (1 if srv.startswith(("162.159.", "188.114.")) else 2)
-            return (tier, ms)
-
-        ranked_awg = sorted(alive_awg, key=carrier_sort_key)
-        selected_carriers: list[dict] = []
-        used_ports: set[int] = set()
-        for n, _ in ranked_awg:
-            port = int(awg_map[n]["peers"][0]["port"])
-            if port not in used_ports:
-                selected_carriers.append(awg_map[n])
-                used_ports.add(port)
-            if len(selected_carriers) >= 4:
-                break
-        for n, _ in ranked_awg:
-            if len(selected_carriers) >= 4:
-                break
-            if awg_map[n] not in selected_carriers:
-                selected_carriers.append(awg_map[n])
-
-        # 把 TEST 载体切到实测最快的 AmneziaWG
-        fastest_carrier_name = alive_awg[0][0]
-        api_req(direct_opener, api_base, "PUT", f"/proxies/{urllib.parse.quote(CARRIER_GROUP, safe='')}", {"name": fastest_carrier_name})
-
-        # 2) 并发筛选可用 OpenVPN 节点
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            ovpn_delays = list(ex.map(lambda p: check_delay(p["name"], 6000), ovpn_cands))
-        alive_ovpn = sorted(
-            [(n, ms) for n, ms in ovpn_delays if ms],
-            key=lambda x: (0 if "住宅" in x[0] else 1, x[1]),
-        )
-        logger.info("Alive OpenVPN landing candidates (%d/%d): %s", len(alive_ovpn), len(ovpn_cands), alive_ovpn[:15])
-
-        # 3) 对前 14 个存活节点实测 YouTube 真实播放可用性 + 下载速度
-        ovpn_map = {p["name"]: p for p in ovpn_cands}
+        # 2) 对延迟靠前的候选节点逐一做 YouTube watch playabilityStatus=OK + 下载吞吐实测
+        node_map = {p["name"]: p for p in cand_nodes}
         yt_passed: list[dict] = []
-        for n, delay_ms in alive_ovpn[:14]:
+        for n, delay_ms in alive[:MAX_ALIVE_TO_BENCH]:
             api_req(direct_opener, api_base, "PUT", "/proxies/TEST-OUT", {"name": n})
             ok, kbps, ttfb_ms, reason = measure_youtube_through_proxy(17899)
-            logger.info("YT probe %-18s | delay=%4dms | ok=%-5s | kbps=%7.1f | ttfb=%4dms | %s", n, delay_ms, ok, kbps, ttfb_ms, reason)
+            logger.info("YT probe %-24s | delay=%4dms | ok=%-5s | kbps=%7.1f | ttfb=%4dms | %s", n, delay_ms, ok, kbps, ttfb_ms, reason)
             if ok:
-                yt_passed.append({"name": n, "kbps": kbps, "ttfb_ms": ttfb_ms, "delay_ms": delay_ms, "is_home": "住宅" in n, "node": ovpn_map[n]})
+                yt_passed.append({"name": n, "kbps": kbps, "ttfb_ms": ttfb_ms, "delay_ms": delay_ms, "node": node_map[n]})
 
-        # 按真实 YouTube 下载速度从高到低取前 5（同等速度下住宅微幅加权 1.15 倍）
-        yt_passed.sort(key=lambda x: x["kbps"] * (1.15 if x["is_home"] else 1.0), reverse=True)
-        top5 = yt_passed[:5]
+        if not yt_passed:
+            raise RuntimeError("Zero CF ProxyIP candidates passed YouTube anti-bot playability check")
 
-        # 若可播家宽节点不足 5 个，用直连 AmneziaWG 实测可用节点补足（避免空白或死链）
-        selected_yt_nodes = [dict(item["node"]) for item in top5]
+        top_items = select_top_clean_nodes(yt_passed, limit=TOP_N)
+        selected_nodes = [dict(item["node"]) for item in top_items]
         summary = [
-            {"name": item["name"], "kbps": item["kbps"], "ttfb_ms": item["ttfb_ms"], "delay_ms": item["delay_ms"]}
-            for item in top5
+            {
+                "name": item["name"],
+                "kbps": item["kbps"],
+                "ttfb_ms": item["ttfb_ms"],
+                "delay_ms": item["delay_ms"],
+            }
+            for item in top_items
         ]
-        if len(selected_yt_nodes) < 5:
-            logger.info("Only %d OpenVPN nodes passed YouTube check; padding with direct AmneziaWG fallback", len(selected_yt_nodes))
-            for n, ms in alive_awg:
-                if len(selected_yt_nodes) >= 5:
-                    break
-                clone = dict(awg_map[n])
-                clone["name"] = f"WARP直连-{clone['name']}"
-                selected_yt_nodes.append(clone)
-                summary.append({"name": clone["name"], "kbps": 0.0, "ttfb_ms": ms, "delay_ms": ms})
 
-        # 4) 生成供 dg.yaml sub-warp 使用的轻量纯 WireGuard + 前 5 节点 YAML 并做 -t 校验
-        final_proxies = [dict(c) for c in selected_carriers] + selected_yt_nodes
-        provider_yaml = yaml.safe_dump({"proxies": final_proxies}, allow_unicode=True, sort_keys=False, width=4096)
+        provider_yaml = yaml.safe_dump({"proxies": selected_nodes}, allow_unicode=True, sort_keys=False, width=4096)
+        validate_provider_yaml(mihomo_bin, workdir, provider_yaml)
 
-        # 验证最终 provider_yaml 可被 dg.yaml 结构完美加载
-        prov_dir = os.path.join(workdir, "val_prov")
-        os.makedirs(prov_dir, exist_ok=True)
-        with open(os.path.join(prov_dir, "sub-warp.yaml"), "w", encoding="utf-8") as f:
-            f.write(provider_yaml)
-        val_cfg = {
-            "mixed-port": 17900,
-            "mode": "rule",
-            "proxy-providers": {"sub-warp": {"type": "file", "path": "./sub-warp.yaml"}},
-            "proxy-groups": [
-                {"name": CARRIER_GROUP, "type": "url-test", "url": "https://www.gstatic.com/generate_204", "interval": 600, "use": ["sub-warp"], "filter": "(?i)AmneziaWG"},
-                {"name": "YouTube-家宽优选", "type": "url-test", "url": "https://www.youtube.com/generate_204", "interval": 1200, "use": ["sub-warp"], "exclude-filter": "(?i)^AmneziaWG-"},
-            ],
-            "rules": ["MATCH,YouTube-家宽优选"],
-        }
-        val_path = os.path.join(prov_dir, "val.yaml")
-        with open(val_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(val_cfg, f, allow_unicode=True, sort_keys=False, width=4096)
-        vres = subprocess.run([mihomo_bin, "-t", "-d", prov_dir, "-f", val_path], capture_output=True, text=True)
-        if vres.returncode != 0:
-            raise RuntimeError(f"Final provider validation failed: {vres.stdout}\n{vres.stderr}")
-
-        kv_payload = {
-            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "carrier_count": len(selected_carriers),
-            "yt5_count": len(selected_yt_nodes),
-            "summary": summary,
-            "yaml": provider_yaml,
-        }
-        write_kv(kv_payload)
-        logger.info("Done! Top 5 summary: %s", json.dumps(summary, ensure_ascii=False))
+        if not dry_run:
+            write_repo_subscription(provider_yaml, OUTPUT_YAML_PATH)
+            kv_payload = {
+                "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "carrier_count": 0,
+                "yt5_count": len(selected_nodes),
+                "mode": "cf-clean-proxyip",
+                "summary": summary,
+                "yaml": provider_yaml,
+            }
+            write_kv(kv_payload, cf_account_id, cf_kv_id, cf_api_token)
+        logger.info("Done! Top %d clean CF ProxyIP summary: %s", len(summary), json.dumps(summary, ensure_ascii=False))
     finally:
         if proc is not None:
             proc.terminate()

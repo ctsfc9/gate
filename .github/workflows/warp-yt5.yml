@@ -1,4 +1,4 @@
-name: WARP YouTube Top-5 Monitor
+name: CF Clean ProxyIP YouTube Monitor
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: warp-yt5-monitor
@@ -28,10 +28,23 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml
 
-      - name: Run YouTube Top-5 Speed Benchmark & Update CF KV
+      - name: Run CF Clean ProxyIP Benchmark & Update KV
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_KV_ID: ${{ secrets.CF_KV_ID }}
-          WARP_SUB_URL: ${{ secrets.WARP_SUB_URL }}
+          CF_TOP_N: '8'
+          CF_MAX_BENCH: '24'
         run: python warp_yt5_monitor.py
+
+      - name: Commit Updated CF Clean Subscription
+        run: |
+          if [ -n "$(git status --porcelain sub/cf-clean.yaml)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add sub/cf-clean.yaml
+            git commit -m "chore: update cf-clean proxyip pool [skip ci]"
+            git push
+          else
+            echo "sub/cf-clean.yaml unchanged"
+          fi
