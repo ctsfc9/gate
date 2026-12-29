@@ -1,5 +1,5 @@
 proxies:
-- name: CF-lus-JP-99.230#62
+- name: CF-lus-US-217.141#83
   type: ss
   server: icook.tw
   port: 443
@@ -10,119 +10,7 @@ proxies:
   plugin-opts:
     mode: websocket
     host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=207.148.99.230:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-DE-201.253#56
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=151.244.201.253:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-DE-201.196#89
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=151.244.201.196:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-Oracle-247.243#41
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=64.181.247.243:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-KR-70.145#50
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=140.245.70.145:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-US-187.195#71
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=141.148.187.195:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-US-247.124#83
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=191.222.247.124:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-Seed-9.228#14
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=47.85.9.228:10800
+    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=89.117.217.141:443
     tls: true
     mux: false
     skip-cert-verify: true
