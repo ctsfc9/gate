@@ -36,3 +36,32 @@ def test_select_top_clean_nodes_keeps_diversity_and_speed_order():
         "CF-lus-SG-3.3#3",
         "CF-ctsfc-KR-4.4#4",
     ]
+
+
+def test_check_innertube_ios_rejects_login_required():
+    import io
+    import json
+
+    class FakeResp(io.BytesIO):
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeOpener:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def open(self, req, timeout=8):
+            return FakeResp(json.dumps(self._payload).encode("utf-8"))
+
+    ok_bad, reason_bad = mon.check_innertube_ios(FakeOpener({"playabilityStatus": {"status": "LOGIN_REQUIRED"}}))
+    assert not ok_bad
+    assert reason_bad == "ios_LOGIN_REQUIRED"
+
+    ok_good, reason_good = mon.check_innertube_ios(FakeOpener({"playabilityStatus": {"status": "OK"}}))
+    assert ok_good
+    assert reason_good == "ok"

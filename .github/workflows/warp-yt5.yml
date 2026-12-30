@@ -34,7 +34,7 @@ jobs:
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_KV_ID: ${{ secrets.CF_KV_ID }}
           CF_TOP_N: '8'
-          CF_MAX_BENCH: '24'
+          CF_MAX_BENCH: '45'
         run: python warp_yt5_monitor.py
 
       - name: Commit Updated CF Clean Subscription

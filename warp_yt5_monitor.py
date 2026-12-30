@@ -33,7 +33,7 @@ KV_KEY = os.getenv("CF_KV_KEY", "yt5:pool:v1")
 BPB_SEED_URL = os.getenv("BPB_SEED_URL", "https://b.cuagei.nyc.mn/yml/bpb.yaml")
 OUTPUT_YAML_PATH = os.getenv("CF_CLEAN_OUTPUT", "sub/cf-clean.yaml")
 TOP_N = int(os.getenv("CF_TOP_N", "8"))
-MAX_ALIVE_TO_BENCH = int(os.getenv("CF_MAX_BENCH", "24"))
+MAX_ALIVE_TO_BENCH = int(os.getenv("CF_MAX_BENCH", "45"))
 
 DOH_PROXYIP_SOURCES: tuple[tuple[str, str], ...] = (
     ("JP", "ProxyIP.JP.CMLiussss.net"),
@@ -255,11 +255,47 @@ def api_req(direct_opener, api_base: str, method: str, path: str, payload=None, 
         return r.status, r.read().decode("utf-8", errors="replace")
 
 
+def check_innertube_ios(opener: urllib.request.OpenerDirector) -> tuple[bool, str]:
+    """校验 InnerTube IOS 客户端免登录起播状态（防止 watch 放行但移动/电视端返回 LOGIN_REQUIRED）"""
+    payload = json.dumps(
+        {
+            "videoId": "jNQXAC9IVRw",
+            "context": {
+                "client": {
+                    "clientName": "IOS",
+                    "clientVersion": "20.10.4",
+                    "hl": "zh-CN",
+                }
+            },
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://www.youtube.com/youtubei/v1/player",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        },
+    )
+    try:
+        with opener.open(req, timeout=8) as resp:
+            if resp.status != 200:
+                return False, f"ios_http_{resp.status}"
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        status = str((data.get("playabilityStatus") or {}).get("status", ""))
+        if status != "OK":
+            return False, f"ios_{status or 'unknown'}"
+        return True, "ok"
+    except Exception as exc:
+        return False, f"ios_err:{exc}"
+
+
 def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, str]:
     """
     通过本地 Mihomo 端口实测 YouTube 播放可用性与下载速率:
-    1. 请求 youtube.com/watch?v=jNQXAC9IVRw 校验 playabilityStatus=OK（过滤 LOGIN_REQUIRED/403 风控）
-    2. 拉取页面引用的 player base.js（至多 1.8MB）测真实下行吞吐 (KB/s)
+    1. 请求 youtube.com/watch?v=jNQXAC9IVRw 校验 playabilityStatus=OK（过滤 LOGIN_REQUIRED/429 风控）
+    2. 校验 InnerTube IOS /youtubei/v1/player 返回 status=OK（剔除仅 WEB 放行但播放器风控的脏 IP）
+    3. 拉取页面引用的 player base.js（至多 1.8MB）测真实下行吞吐 (KB/s)
     返回: (passed, kbps, ttfb_ms, reason)
     """
     opener = urllib.request.build_opener(
@@ -276,7 +312,7 @@ def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, st
             ttfb_ms = int((time.perf_counter() - t0) * 1000)
             if r.status != 200:
                 return False, 0.0, ttfb_ms, f"watch_http_{r.status}"
-            html = r.read(900_000).decode("utf-8", errors="replace")
+            html = r.read(950_000).decode("utf-8", errors="replace")
     except Exception as exc:
         return False, 0.0, 9999, f"watch_err:{exc}"
 
@@ -284,6 +320,10 @@ def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, st
         if "LOGIN_REQUIRED" in html or "Sign in to confirm" in html:
             return False, 0.0, ttfb_ms, "youtube_bot_login_required"
         return False, 0.0, ttfb_ms, "playability_not_ok"
+
+    ios_ok, ios_reason = check_innertube_ios(opener)
+    if not ios_ok:
+        return False, 0.0, ttfb_ms, ios_reason
 
     m_js = re.search(r'"jsUrl":"(/s/player/[^"]+/base\.js)"', html)
     dl_url = f"https://www.youtube.com{m_js.group(1)}" if m_js else "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"
