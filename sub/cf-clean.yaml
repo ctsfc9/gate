@@ -1,21 +1,5 @@
 proxies:
-- name: CF-ygwr-DE-26.208#79
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=185.236.26.208:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-SG-118.255#74
+- name: CF-lus-SG-12.145#17
   type: ss
   server: icook.tw
   port: 443
@@ -26,12 +10,12 @@ proxies:
   plugin-opts:
     mode: websocket
     host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=139.59.118.255:443
+    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=20.6.12.145:443
     tls: true
     mux: false
     skip-cert-verify: true
   client-fingerprint: chrome
-- name: CF-lus-KR-210.234#32
+- name: CF-lus-JP-50.134#68
   type: ss
   server: icook.tw
   port: 443
@@ -42,12 +26,12 @@ proxies:
   plugin-opts:
     mode: websocket
     host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=152.67.210.234:443
+    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=140.238.50.134:443
     tls: true
     mux: false
     skip-cert-verify: true
   client-fingerprint: chrome
-- name: CF-lus-SG-150.113#50
+- name: CF-lus-Oracle-243.175#20
   type: ss
   server: icook.tw
   port: 443
@@ -58,23 +42,7 @@ proxies:
   plugin-opts:
     mode: websocket
     host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=38.244.150.113:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-DE-192.16#52
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=194.164.192.16:443
+    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=150.136.243.175:443
     tls: true
     mux: false
     skip-cert-verify: true
