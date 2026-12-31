@@ -65,3 +65,62 @@ def test_check_innertube_ios_rejects_login_required():
     ok_good, reason_good = mon.check_innertube_ios(FakeOpener({"playabilityStatus": {"status": "OK"}}))
     assert ok_good
     assert reason_good == "ok"
+
+
+def test_fetch_innertube_ios_details_handles_http_429_and_picks_stream():
+    import email.message
+    import io
+    import json
+    import urllib.error
+
+    class Err429Opener:
+        def open(self, req, timeout=8):
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", email.message.Message(), None)
+
+    ok_429, reason_429, url_429, _ = mon.fetch_innertube_ios_details(Err429Opener())
+    assert not ok_429
+    assert reason_429 == "ios_http_429"
+    assert url_429 is None
+
+    class FakeResp(io.BytesIO):
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class StreamOpener:
+        def open(self, req, timeout=8):
+            payload = {
+                "playabilityStatus": {"status": "OK"},
+                "streamingData": {
+                    "adaptiveFormats": [
+                        {"contentLength": "1234", "url": "https://rr1.googlevideo.com/small"},
+                        {"contentLength": "987654", "url": "https://rr1.googlevideo.com/large"},
+                    ]
+                },
+            }
+            return FakeResp(json.dumps(payload).encode("utf-8"))
+
+    ok_s, reason_s, url_s, _ = mon.fetch_innertube_ios_details(StreamOpener())
+    assert ok_s
+    assert reason_s == "ok"
+    assert url_s == "https://rr1.googlevideo.com/large"
+
+
+def test_interleave_alive_by_backend_spreads_requests():
+    alive = [
+        ("CF-ygwr-US-1.1#1", 40),
+        ("CF-ygwr-US-1.2#2", 42),
+        ("CF-lus-JP-2.1#3", 50),
+        ("CF-ctsfc-SG-3.1#4", 60),
+    ]
+    ordered = mon.interleave_alive_by_backend(alive)
+    assert [name for name, _ in ordered] == [
+        "CF-ygwr-US-1.1#1",
+        "CF-lus-JP-2.1#3",
+        "CF-ctsfc-SG-3.1#4",
+        "CF-ygwr-US-1.2#2",
+    ]

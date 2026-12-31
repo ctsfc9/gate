@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +34,8 @@ KV_KEY = os.getenv("CF_KV_KEY", "yt5:pool:v1")
 BPB_SEED_URL = os.getenv("BPB_SEED_URL", "https://b.cuagei.nyc.mn/yml/bpb.yaml")
 OUTPUT_YAML_PATH = os.getenv("CF_CLEAN_OUTPUT", "sub/cf-clean.yaml")
 TOP_N = int(os.getenv("CF_TOP_N", "8"))
-MAX_ALIVE_TO_BENCH = int(os.getenv("CF_MAX_BENCH", "45"))
+MAX_ALIVE_TO_BENCH = int(os.getenv("CF_MAX_BENCH", "24"))
+IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 
 DOH_PROXYIP_SOURCES: tuple[tuple[str, str], ...] = (
     ("JP", "ProxyIP.JP.CMLiussss.net"),
@@ -255,8 +257,28 @@ def api_req(direct_opener, api_base: str, method: str, path: str, payload=None, 
         return r.status, r.read().decode("utf-8", errors="replace")
 
 
-def check_innertube_ios(opener: urllib.request.OpenerDirector) -> tuple[bool, str]:
-    """校验 InnerTube IOS 客户端免登录起播状态（防止 watch 放行但移动/电视端返回 LOGIN_REQUIRED）"""
+def pick_stream_url(player_data: dict) -> str | None:
+    """从 InnerTube player 响应中挑选体积最大的可直连媒体流 URL。"""
+    sd = player_data.get("streamingData") or {}
+    candidates: list[tuple[int, str]] = []
+    for key in ("adaptiveFormats", "formats"):
+        for item in sd.get(key) or []:
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            try:
+                size = int(item.get("contentLength") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            candidates.append((size, url))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    return candidates[0][1]
+
+
+def fetch_innertube_ios_details(opener: urllib.request.OpenerDirector) -> tuple[bool, str, str | None, int]:
+    """校验 InnerTube IOS 免登录起播状态，并返回直连流地址与 TTFB(ms)。"""
     payload = json.dumps(
         {
             "videoId": "jNQXAC9IVRw",
@@ -274,74 +296,104 @@ def check_innertube_ios(opener: urllib.request.OpenerDirector) -> tuple[bool, st
         data=payload,
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            "User-Agent": IOS_USER_AGENT,
+            "Connection": "close",
         },
     )
+    t0 = time.perf_counter()
     try:
         with opener.open(req, timeout=8) as resp:
+            ttfb_ms = int((time.perf_counter() - t0) * 1000)
             if resp.status != 200:
-                return False, f"ios_http_{resp.status}"
+                return False, f"ios_http_{resp.status}", None, ttfb_ms
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         status = str((data.get("playabilityStatus") or {}).get("status", ""))
         if status != "OK":
-            return False, f"ios_{status or 'unknown'}"
-        return True, "ok"
+            return False, f"ios_{status or 'unknown'}", None, ttfb_ms
+        return True, "ok", pick_stream_url(data), ttfb_ms
+    except urllib.error.HTTPError as exc:
+        ttfb_ms = int((time.perf_counter() - t0) * 1000)
+        return False, f"ios_http_{exc.code}", None, ttfb_ms
     except Exception as exc:
-        return False, f"ios_err:{exc}"
+        ttfb_ms = int((time.perf_counter() - t0) * 1000)
+        return False, f"ios_err:{exc}", None, ttfb_ms
+
+
+def check_innertube_ios(opener: urllib.request.OpenerDirector) -> tuple[bool, str]:
+    """校验 InnerTube IOS 客户端免登录起播状态（防止风控拦截移动/电视端播放）。"""
+    ok, reason, _, _ = fetch_innertube_ios_details(opener)
+    return ok, reason
 
 
 def measure_youtube_through_proxy(proxy_port: int) -> tuple[bool, float, int, str]:
     """
-    通过本地 Mihomo 端口实测 YouTube 播放可用性与下载速率:
-    1. 请求 youtube.com/watch?v=jNQXAC9IVRw 校验 playabilityStatus=OK（过滤 LOGIN_REQUIRED/429 风控）
-    2. 校验 InnerTube IOS /youtubei/v1/player 返回 status=OK（剔除仅 WEB 放行但播放器风控的脏 IP）
-    3. 拉取页面引用的 player base.js（至多 1.8MB）测真实下行吞吐 (KB/s)
+    通过本地 Mihomo 端口实测 YouTube 播放可用性与媒体流吞吐:
+    1. 直接调用 InnerTube IOS /youtubei/v1/player 校验 playabilityStatus=OK（避免高频抓取 /watch HTML 触发 429）
+    2. 从响应的 streamingData 取真实 googlevideo 媒体流（Range 分片至多 1.8MB）测真实下行吞吐 (KB/s)
     返回: (passed, kbps, ttfb_ms, reason)
     """
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": f"http://127.0.0.1:{proxy_port}", "https": f"http://127.0.0.1:{proxy_port}"})
     )
-    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    t0 = time.perf_counter()
-    try:
-        req = urllib.request.Request(
-            "https://www.youtube.com/watch?v=jNQXAC9IVRw",
-            headers={"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"},
-        )
-        with opener.open(req, timeout=10) as r:
-            ttfb_ms = int((time.perf_counter() - t0) * 1000)
-            if r.status != 200:
-                return False, 0.0, ttfb_ms, f"watch_http_{r.status}"
-            html = r.read(950_000).decode("utf-8", errors="replace")
-    except Exception as exc:
-        return False, 0.0, 9999, f"watch_err:{exc}"
-
-    if '"status":"OK"' not in html and '"status": "OK"' not in html:
-        if "LOGIN_REQUIRED" in html or "Sign in to confirm" in html:
-            return False, 0.0, ttfb_ms, "youtube_bot_login_required"
-        return False, 0.0, ttfb_ms, "playability_not_ok"
-
-    ios_ok, ios_reason = check_innertube_ios(opener)
+    ios_ok, ios_reason, stream_url, ttfb_ms = fetch_innertube_ios_details(opener)
     if not ios_ok:
         return False, 0.0, ttfb_ms, ios_reason
 
-    m_js = re.search(r'"jsUrl":"(/s/player/[^"]+/base\.js)"', html)
-    dl_url = f"https://www.youtube.com{m_js.group(1)}" if m_js else "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"
-    total_bytes = len(html.encode("utf-8"))
+    dl_url = stream_url or "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"
+    headers = {"User-Agent": IOS_USER_AGENT, "Connection": "close"}
+    if stream_url:
+        headers["Range"] = "bytes=0-1800000"
+
+    total_bytes = 0
+    t_dl = time.perf_counter()
     try:
-        req2 = urllib.request.Request(dl_url, headers={"User-Agent": ua})
+        req2 = urllib.request.Request(dl_url, headers=headers)
         with opener.open(req2, timeout=10) as r2:
+            if r2.status not in (200, 206):
+                return False, 0.0, ttfb_ms, f"stream_http_{r2.status}"
             while total_bytes < 1_800_000:
                 chunk = r2.read(65536)
                 if not chunk:
                     break
                 total_bytes += len(chunk)
+    except urllib.error.HTTPError as exc:
+        if total_bytes < 50_000:
+            return False, 0.0, ttfb_ms, f"stream_http_{exc.code}"
     except Exception as exc:
-        if total_bytes < 200_000:
+        if total_bytes < 50_000:
             return False, 0.0, ttfb_ms, f"asset_err:{exc}"
-    dl_sec = max(0.05, time.perf_counter() - t0)
+
+    if total_bytes < 10_000:
+        return False, 0.0, ttfb_ms, "stream_too_small"
+    dl_sec = max(0.05, time.perf_counter() - t_dl)
     kbps = round((total_bytes / 1024.0) / dl_sec, 1)
     return True, kbps, ttfb_ms, "ok"
+
+
+def extract_backend_tag(node_name: str) -> str:
+    """从 CF-<backend>-... 节点名中提取后端标识，供交错调度与 429 熔断使用。"""
+    parts = node_name.split("-")
+    return parts[1] if len(parts) >= 3 and parts[0] == "CF" else "default"
+
+
+def interleave_alive_by_backend(alive: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    """按 CF 后端轮转交错重排存活节点，避免单后端短时高频请求触发 YouTube 429。"""
+    buckets: dict[str, list[tuple[str, int]]] = {}
+    for item in alive:
+        buckets.setdefault(extract_backend_tag(item[0]), []).append(item)
+
+    result: list[tuple[str, int]] = []
+    idx = 0
+    while True:
+        added = False
+        for items in buckets.values():
+            if idx < len(items):
+                result.append(items[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    return result
 
 
 def select_top_clean_nodes(passed: list[dict], limit: int = TOP_N) -> list[dict]:
@@ -506,15 +558,31 @@ def main():
         if not alive:
             raise RuntimeError("All CF ProxyIP candidates failed delay check")
 
-        # 2) 对延迟靠前的候选节点逐一做 YouTube watch playabilityStatus=OK + 下载吞吐实测
+        # 2) 按后端交错后逐一做 InnerTube IOS 起播与流媒体吞吐实测（隔离连接并内置 429 熔断）
         node_map = {p["name"]: p for p in cand_nodes}
         yt_passed: list[dict] = []
-        for n, delay_ms in alive[:MAX_ALIVE_TO_BENCH]:
+        consecutive_429: dict[str, int] = {}
+        probe_candidates = interleave_alive_by_backend(alive)[:MAX_ALIVE_TO_BENCH]
+        for n, delay_ms in probe_candidates:
+            tag = extract_backend_tag(n)
+            if consecutive_429.get(tag, 0) >= 2:
+                logger.info("Skip %-24s | backend=%s cooled down after 429", n, tag)
+                continue
             api_req(direct_opener, api_base, "PUT", "/proxies/TEST-OUT", {"name": n})
+            try:
+                api_req(direct_opener, api_base, "DELETE", "/connections")
+            except Exception as exc:
+                logger.debug("Ignore delete connections error: %s", exc)
             ok, kbps, ttfb_ms, reason = measure_youtube_through_proxy(17899)
             logger.info("YT probe %-24s | delay=%4dms | ok=%-5s | kbps=%7.1f | ttfb=%4dms | %s", n, delay_ms, ok, kbps, ttfb_ms, reason)
             if ok:
+                consecutive_429[tag] = 0
                 yt_passed.append({"name": n, "kbps": kbps, "ttfb_ms": ttfb_ms, "delay_ms": delay_ms, "node": node_map[n]})
+            elif "429" in reason:
+                consecutive_429[tag] = consecutive_429.get(tag, 0) + 1
+            else:
+                consecutive_429[tag] = 0
+            time.sleep(0.3)
 
         if not yt_passed:
             raise RuntimeError("Zero CF ProxyIP candidates passed YouTube anti-bot playability check")
