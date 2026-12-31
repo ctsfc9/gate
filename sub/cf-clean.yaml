@@ -1,32 +1,81 @@
 proxies:
-- name: CF-lus-SG-12.145#17
+- name: CF-ygwr-US-114.67#49
   type: ss
-  server: icook.tw
+  server: www.wto.org
   port: 443
   cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
   udp: false
   plugin: v2ray-plugin
   plugin-opts:
     mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=20.6.12.145:443
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=66.154.114.67:443
     tls: true
     mux: false
     skip-cert-verify: true
   client-fingerprint: chrome
-- name: CF-lus-JP-50.134#68
+- name: CF-ygwr-SG-181.203#61
   type: ss
-  server: icook.tw
+  server: www.wto.org
   port: 443
   cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
   udp: false
   plugin: v2ray-plugin
   plugin-opts:
     mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=140.238.50.134:443
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=43.156.181.203:443
+    tls: true
+    mux: false
+    skip-cert-verify: true
+  client-fingerprint: chrome
+- name: CF-ctsfc-KR-65.122#39
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=140.245.65.122:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ygwr-DE-136.46#46
+  type: ss
+  server: www.wto.org
+  port: 443
+  cipher: none
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
+  udp: false
+  plugin: v2ray-plugin
+  plugin-opts:
+    mode: websocket
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=104.248.136.46:443
+    tls: true
+    mux: false
+    skip-cert-verify: true
+  client-fingerprint: chrome
+- name: CF-ygwr-JP-19.67#22
+  type: ss
+  server: www.wto.org
+  port: 443
+  cipher: none
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
+  udp: false
+  plugin: v2ray-plugin
+  plugin-opts:
+    mode: websocket
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=172.238.19.67:443
     tls: true
     mux: false
     skip-cert-verify: true
@@ -43,6 +92,38 @@ proxies:
     mode: websocket
     host: ss.lus.kdns.fr
     path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=150.136.243.175:443
+    tls: true
+    mux: false
+    skip-cert-verify: true
+  client-fingerprint: chrome
+- name: CF-ygwr-US-160.221#43
+  type: ss
+  server: www.wto.org
+  port: 443
+  cipher: none
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
+  udp: false
+  plugin: v2ray-plugin
+  plugin-opts:
+    mode: websocket
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=166.1.160.221:443
+    tls: true
+    mux: false
+    skip-cert-verify: true
+  client-fingerprint: chrome
+- name: CF-ygwr-Oracle-105.229#34
+  type: ss
+  server: www.wto.org
+  port: 443
+  cipher: none
+  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
+  udp: false
+  plugin: v2ray-plugin
+  plugin-opts:
+    mode: websocket
+    host: ss.ygwr.nyc.mn
+    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=150.136.105.229:443
     tls: true
     mux: false
     skip-cert-verify: true
