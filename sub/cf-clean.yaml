@@ -1,17 +1,35 @@
 proxies:
-- name: CF-lus-Oracle-136.255#41
-  type: ss
-  server: icook.tw
+- name: CF-ctsfc-KR-210.234#39
+  type: vless
+  server: www.visa.com.sg
   port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
   udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=192.18.136.255:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
   client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=152.67.210.234:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-US-76.197#81
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=205.186.76.197:443
+    headers:
+      Host: cf.cts.kdns.fr
