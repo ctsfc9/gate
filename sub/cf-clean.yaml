@@ -1,5 +1,5 @@
 proxies:
-- name: CF-ctsfc-KR-210.234#39
+- name: CF-ctsfc-JP-95.242#42
   type: vless
   server: www.visa.com.sg
   port: 443
@@ -13,10 +13,10 @@ proxies:
   client-fingerprint: chrome
   network: ws
   ws-opts:
-    path: /proxyip=152.67.210.234:443
+    path: /proxyip=167.179.95.242:443
     headers:
       Host: cf.cts.kdns.fr
-- name: CF-ctsfc-US-76.197#81
+- name: CF-ctsfc-KR-220.241#60
   type: vless
   server: www.visa.com.sg
   port: 443
@@ -30,6 +30,108 @@ proxies:
   client-fingerprint: chrome
   network: ws
   ws-opts:
-    path: /proxyip=205.186.76.197:443
+    path: /proxyip=158.247.220.241:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-DE-213.4#51
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=144.31.213.4:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-JP-106.234#66
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=54.95.106.234:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-SG-110.83#54
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=168.144.110.83:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-US-114.67#87
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=66.154.114.67:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-SG-189.91#84
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=168.138.189.91:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-KR-65.122#39
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=140.245.65.122:443
     headers:
       Host: cf.cts.kdns.fr
