@@ -1,117 +1,5 @@
 proxies:
-- name: CF-lus-JP-106.234#53
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=54.95.106.234:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-lus-SG-174.114#44
-  type: ss
-  server: icook.tw
-  port: 443
-  cipher: none
-  password: 44821265-7EA3-2132-FF7E-2C97737FF868
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.lus.kdns.fr
-    path: /44821265-7EA3-2132-FF7E-2C97737FF868/?ed=2560&proxyip=43.134.174.114:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-US-107.199#76
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=46.17.107.199:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-JP-135.154#79
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=161.33.135.154:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-SG-127.54#55
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=45.32.127.54:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-SG-12.145#73
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=20.6.12.145:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ygwr-US-220.202#64
-  type: ss
-  server: www.wto.org
-  port: 443
-  cipher: none
-  password: 76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8
-  udp: false
-  plugin: v2ray-plugin
-  plugin-opts:
-    mode: websocket
-    host: ss.ygwr.nyc.mn
-    path: /76B3787C-4A5D-4D9B-A678-7DF0EEEA36A8/?ed=2560&proxyip=107.175.220.202:443
-    tls: true
-    mux: false
-    skip-cert-verify: true
-  client-fingerprint: chrome
-- name: CF-ctsfc-DE-182.122#57
+- name: CF-ctsfc-SG-186.57#24
   type: vless
   server: www.visa.com.sg
   port: 443
@@ -125,6 +13,57 @@ proxies:
   client-fingerprint: chrome
   network: ws
   ws-opts:
-    path: /proxyip=31.77.182.122:443
+    path: /proxyip=128.1.186.57:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-DE-201.226#87
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=151.244.201.226:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-JP-31.37#36
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=138.2.31.37:443
+    headers:
+      Host: cf.cts.kdns.fr
+- name: CF-ctsfc-US-76.227#30
+  type: vless
+  server: www.visa.com.sg
+  port: 443
+  uuid: eb007be6-8c82-44eb-83b1-f530b006e222
+  tls: true
+  udp: false
+  skip-cert-verify: false
+  alpn:
+  - http/1.1
+  servername: cf.cts.kdns.fr
+  client-fingerprint: chrome
+  network: ws
+  ws-opts:
+    path: /proxyip=205.186.76.227:443
     headers:
       Host: cf.cts.kdns.fr
