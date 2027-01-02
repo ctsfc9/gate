@@ -1,8 +1,7 @@
 name: CF Clean ProxyIP YouTube Monitor
 
 on:
-  schedule:
-    - cron: '23 */2 * * *'
+  # 已从 dg.yaml 移除废弃的 sub-warp 池，关闭定时巡检避免 YouTube 风控波次触发失败告警邮件；仍保留手动触发
   workflow_dispatch:
 
 permissions:

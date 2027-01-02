@@ -488,6 +488,16 @@ def validate_provider_yaml(mihomo_bin: str, workdir: str, provider_yaml: str):
         raise RuntimeError(f"Final provider validation failed: {vres.stdout}\n{vres.stderr}")
 
 
+def handle_empty_yt_passed(fail_on_empty: bool | None = None) -> None:
+    """当本轮无候选节点通过防风控检测时，默认保留既有 KV/订阅并优雅退出，避免反复触发 CI 告警邮件。"""
+    if fail_on_empty is None:
+        fail_on_empty = os.getenv("CF_FAIL_ON_EMPTY", "0").strip() in ("1", "true", "TRUE", "yes")
+    msg = "Zero CF ProxyIP candidates passed YouTube anti-bot playability check; keeping existing pool unchanged"
+    if fail_on_empty:
+        raise RuntimeError(msg)
+    logger.warning(msg)
+
+
 def main():
     dry_run = os.getenv("DRY_RUN", "0") == "1"
     cf_api_token = os.getenv("CF_API_TOKEN", "").strip()
@@ -585,7 +595,8 @@ def main():
             time.sleep(0.3)
 
         if not yt_passed:
-            raise RuntimeError("Zero CF ProxyIP candidates passed YouTube anti-bot playability check")
+            handle_empty_yt_passed()
+            return
 
         top_items = select_top_clean_nodes(yt_passed, limit=TOP_N)
         selected_nodes = [dict(item["node"]) for item in top_items]

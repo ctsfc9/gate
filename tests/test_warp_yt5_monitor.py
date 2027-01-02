@@ -124,3 +124,11 @@ def test_interleave_alive_by_backend_spreads_requests():
         "CF-ctsfc-SG-3.1#4",
         "CF-ygwr-US-1.2#2",
     ]
+
+
+def test_handle_empty_yt_passed_graceful_by_default():
+    import pytest
+
+    mon.handle_empty_yt_passed(fail_on_empty=False)
+    with pytest.raises(RuntimeError):
+        mon.handle_empty_yt_passed(fail_on_empty=True)
